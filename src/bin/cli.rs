@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use tinyasr::{Event, Files, Models, Options, Session, Transcription, Word, SAMPLE_RATE};
+use tinyasr::{Event, Files, Models, Options, Session, Transcription, Word, SAMPLE_RATE, DEFAULT_CONTEXT_SCORE};
 
 fn main() -> std::process::ExitCode {
     winint::install();
@@ -39,6 +39,8 @@ struct Args {
     standby: bool,
     input: Option<PathBuf>,
     help: bool,
+    ctx_sources: Vec<String>,
+    ctx_phrases: Vec<String>,
 }
 
 fn run() -> Result<(), String> {
@@ -73,6 +75,7 @@ fn parse_args() -> Result<Args, String> {
     let mut r = Args {
         model: None, vad: None, lang: None, beam: 0, out: None, ts: false,
         mic: false, device: None, ffmpeg: None, duration: 0.0, list_devices: false, standby: false, input: None, help: false,
+        ctx_sources: vec![], ctx_phrases: vec![],
     };
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut i = 0;
@@ -89,6 +92,8 @@ fn parse_args() -> Result<Args, String> {
             "-b" | "--beam" => r.beam = val(&mut i)?.parse().map_err(|_| "beam must be a number")?,
             "-o" | "--output" => r.out = Some(PathBuf::from(val(&mut i)?)),
             "-d" | "--device" => r.device = Some(val(&mut i)?),
+            "-C" | "--context" => r.ctx_sources.push(val(&mut i)?),
+            "-P" | "--phrases" => r.ctx_phrases.push(val(&mut i)?),
             "-F" | "--ffmpeg" => r.ffmpeg = Some(PathBuf::from(val(&mut i)?)),
             "-D" | "--duration" => r.duration = val(&mut i)?.parse().map_err(|_| "duration must be a number")?,
             "--ts" => r.ts = true,
@@ -125,6 +130,8 @@ searched in: -F arg, exe dir, cwd, $FFMPEG_PATH, PATH. Missing ffmpeg = refuse a
   -v, --vad <p>      override Silero VAD (.onnx/.onnx.gz)
   -l, --lang <code>  one language code (required if the model has several)
   -b, --beam <n>     beam width (default 4; 1 = greedy, fastest)
+  -C, --context <t>   raw text source for context biasing (repeatable)
+  -P, --phrases <p>   comma-separated phrases for context biasing (repeatable)
   -o, --output <p>   write text to file (default stdout)
       --ts           prefix each sentence with [start-end] seconds
   -d, --device <n>   mic device name (default: auto-pick, see --list-devices)
@@ -295,6 +302,7 @@ fn file_loop(models: &Models, lang: &str, a: &Args) -> Result<(), String> {
     // fast path: 16 kHz PCM WAV already
     if let Ok(pcm) = read_wav(input) {
         let mut tr = Transcription::new(models, lang, beam(a))?;
+        apply_ctx_tr(&mut tr, &a);
         tr.push(&pcm);
         tr.finish();
         for piece in tr {
@@ -314,6 +322,7 @@ fn file_loop(models: &Models, lang: &str, a: &Args) -> Result<(), String> {
     let stdout = child.stdout.take().ok_or("no stdout from ffmpeg")?;
     let mut reader = stdout;
     let mut tr = Transcription::new(models, lang, beam(a))?;
+    apply_ctx_tr(&mut tr, &a);
     let t0 = Instant::now();
     let mut buf = vec![0f32; 4000]; // 0.25 s
     let mut pushed = 0.0f64;
@@ -344,6 +353,29 @@ fn file_loop(models: &Models, lang: &str, a: &Args) -> Result<(), String> {
     let _ = child.kill();
     let _ = child.wait();
     Ok(())
+}
+
+fn split_phrases(v: &[String]) -> Vec<&str> {
+    v.iter().flat_map(|s| s.split(',')).map(str::trim).filter(|s| !s.is_empty()).collect()
+}
+
+fn apply_ctx_tr(tr: &mut Transcription, a: &Args) {
+    let ph = split_phrases(&a.ctx_phrases);
+    if !ph.is_empty() {
+        tr.set_context_phrases(&ph, DEFAULT_CONTEXT_SCORE);
+    }
+    if !a.ctx_sources.is_empty() {
+        let src: Vec<(&str, f32)> = a.ctx_sources.iter().map(|s| (s.as_str(), 1.0)).collect();
+        tr.set_context(&src, DEFAULT_CONTEXT_SCORE);
+    }
+}
+
+fn apply_ctx_ses(ses: &mut Session, a: &Args) {
+    let mut src: Vec<(&str, f32)> = a.ctx_sources.iter().map(|s| (s.as_str(), 1.0)).collect();
+    src.extend(split_phrases(&a.ctx_phrases).into_iter().map(|p| (p, 1.0)));
+    if !src.is_empty() {
+        ses.set_context(&src, DEFAULT_CONTEXT_SCORE);
+    }
 }
 
 fn beam(a: &Args) -> usize {
@@ -425,6 +457,7 @@ fn mic_loop(models: &Models, lang: &str, a: &Args) -> Result<(), String> {
     let mut opt = Options::default();
     opt.beam = beam(a);
     let mut ses = Session::new(models, lang, opt).map_err(|e| format!("session failed: {e}"))?;
+    apply_ctx_ses(&mut ses, &a);
     let mut out = Out::new(a)?;
     let t0 = Instant::now();
     let mut partial = String::new();
