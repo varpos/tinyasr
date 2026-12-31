@@ -4,9 +4,15 @@
 
 ## tinyasr-cli (this fork)
 
-A standalone speech-to-text CLI built on the library, with zh + en models embedded (extracted at runtime). It serves as the voice bridge of the [pi-voice-input](https://github.com/varpos/pi-voice-input) Pi extension: committed sentences on stdout, live partials and `[lvl N]` audio levels on stderr, stop via stdin.
+A standalone speech-to-text CLI built on the library, with zh + en models embedded (extracted at runtime; `-l en*` uses the en-es-it-pt bundle). It serves as the voice bridge of the [pi-voice-input](https://github.com/varpos/pi-voice-input) Pi extension.
 
-- Prebuilt `tinyasr-cli.exe` (Windows x64, ~73 MB): [v0.1.0 release](https://github.com/varpos/pi-voice-input/releases/tag/v0.1.0)
+- **File mode** — `tinyasr-cli -l zh <audio|video>`; long files stream through ffmpeg, 16 kHz mono WAV takes a fast path (no ffmpeg needed). `--ts` prefixes sentences with `[start-end]` seconds.
+- **Mic mode** — `--mic`: committed sentences on stdout (one flushed line each), live partials + `[lvl N]` audio levels on stderr; `stop` on stdin finalizes and exits.
+- **Standby** — `--standby --mic`: mic + model stay hot with 5 s pre-roll; host sends `rec` on stdin to go live, `stop` to exit.
+- **Context biasing** — `-C <text>` / `-P <phrases>` (both repeatable, comma-separated) bias recognition toward personal lexicon phrases.
+- **ffmpeg policy** — not bundled; searched in `-F` arg, exe dir, cwd, `$FFMPEG_PATH`, `PATH`; missing = refuse and exit.
+
+- Prebuilt `tinyasr-cli.exe` (Windows x64, ~73 MB): [v0.2.0 release](https://github.com/varpos/pi-voice-input/releases/tag/v0.2.0)
 - Build from source (PowerShell): `scripts/fetch-models.ps1` then `scripts/build.ps1`
 
 ---
