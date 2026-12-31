@@ -1,5 +1,16 @@
 # tinyasr
 
+> **Fork notice** — this is a fork maintained at [varpos/tinyasr](https://github.com/varpos/tinyasr), upstream is [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr). The [`voice-cli` branch](https://github.com/varpos/tinyasr/tree/voice-cli) adds `tinyasr-cli` (next section); the recognition library, models and benchmarks all belong to the upstream author.
+
+## tinyasr-cli (this fork)
+
+A standalone speech-to-text CLI built on the library, with zh + en models embedded (extracted at runtime). It serves as the voice bridge of the [pi-voice-input](https://github.com/varpos/pi-voice-input) Pi extension: committed sentences on stdout, live partials and `[lvl N]` audio levels on stderr, stop via stdin.
+
+- Prebuilt `tinyasr-cli.exe` (Windows x64, ~73 MB): [v0.1.0 release](https://github.com/varpos/pi-voice-input/releases/tag/v0.1.0)
+- Build from source (PowerShell): `scripts/fetch-models.ps1` then `scripts/build.ps1`
+
+---
+
 **tinyasr** is a lightweight speech recognition library and collection of quantized INT4 Zipformer models bringing competitive, multilingual ASR accuracy at a tiny download size (~30–38 MiB per model) for 75 languages to every device — mobile, desktop, and browser (WebAssembly).
 
 **Live Web Demo**: https://dkaraush.github.io/tinyasr/web/
